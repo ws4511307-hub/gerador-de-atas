@@ -74,7 +74,7 @@ def gerar_conteudo_gemini(caminho_arquivo, mime_type, prompt, max_tentativas=3, 
         for tentativa in range(1, max_tentativas + 1):
             try:
                 response = client.models.generate_content(
-                    model="gemini-2.5-flash",
+                    model="gemini-3.5-flash-lite",
                     contents=[arquivo_nuvem, prompt]
                 )
                 if response and response.text:
@@ -110,15 +110,34 @@ def gerar_ata_com_groq(caminho_completo, prompt):
                 response_format="text"
             )
 
-        resposta = groq_client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
-            messages=[
-                {"role": "system", "content": prompt},
-                {"role": "user", "content": f"Transcrição da reunião:\n\n{transcricao}"}
-            ],
-            temperature=0.3
-        )
-        return resposta.choices[0].message.content
+        todos_modelos = [m.id for m in groq_client.models.list().data]
+        modelos_texto = [
+            m for m in todos_modelos
+            if ("llama" in m.lower() or "qwen" in m.lower() or "gpt" in m.lower())
+            and "guard" not in m.lower()
+            and "whisper" not in m.lower()
+        ]
+        if not modelos_texto:
+            modelos_texto = ["llama-3.1-8b-instant"]
+
+        ultimo_erro = None
+        for modelo in modelos_texto:
+            try:
+                resposta = groq_client.chat.completions.create(
+                    model=modelo,
+                    messages=[
+                        {"role": "system", "content": prompt},
+                        {"role": "user", "content": f"Transcrição da reunião:\n\n{transcricao}"}
+                    ],
+                    temperature=0.3
+                )
+                if resposta.choices and resposta.choices[0].message.content:
+                    return resposta.choices[0].message.content
+            except Exception as err_modelo:
+                ultimo_erro = err_modelo
+                continue
+
+        raise RuntimeError(f"Nenhum modelo da Groq respondeu. Último erro: {ultimo_erro}")
     finally:
         if os.path.exists(caminho_audio_temp):
             os.remove(caminho_audio_temp)
